@@ -20,8 +20,10 @@ jobs:
   performance-test:
     name: JMeter Performance Test
     runs-on: ubuntu-latest
+
     environment:
       name: qa-performance
+
     timeout-minutes: 45
 
     env:
@@ -91,7 +93,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Testing BlazeMeter API credentials..."
+          echo "Testing BlazeMeter account authentication..."
 
           test -n "${BLAZEMETER_API_KEY_ID:-}" || {
             echo "ERROR: API Key ID is missing"
@@ -107,50 +109,43 @@ jobs:
             -o /dev/null \
             -w "%{http_code}" \
             --user "${BLAZEMETER_API_KEY_ID}:${BLAZEMETER_API_KEY_SECRET}" \
-            https://a.blazemeter.com/api/v4/user)
+            https://a.blazemeter.com/api/v4/accounts)
+
+          echo "BlazeMeter accounts API HTTP status: $HTTP_CODE"
 
           if [[ "$HTTP_CODE" != "200" ]]; then
             echo "ERROR: BlazeMeter authentication failed."
-            echo "HTTP status: $HTTP_CODE"
             exit 1
           fi
 
-          echo "BlazeMeter authentication verified."
+          echo "SUCCESS: BlazeMeter authentication verified."
 
-      # 6. Configure Taurus credentials
-      - name: Configure Taurus BlazeMeter Credentials
+      # 6. Execute JMeter on BlazeMeter Cloud
+      - name: Run BlazeMeter Performance Test
+        working-directory: performance-test
         shell: bash
         env:
+          QA_HOST: ${{ vars.QA_HOST }}
           BLAZEMETER_API_KEY_ID: ${{ secrets.BLAZEMETER_API_KEY_ID }}
           BLAZEMETER_API_KEY_SECRET: ${{ secrets.BLAZEMETER_API_KEY_SECRET }}
         run: |
           set -euo pipefail
 
-          umask 077
-
-          printf 'modules:\n  cloud:\n    token: "%s:%s"\n' \
-            "$BLAZEMETER_API_KEY_ID" \
-            "$BLAZEMETER_API_KEY_SECRET" \
-            > "$HOME/.bzt-rc"
-
-          chmod 600 "$HOME/.bzt-rc"
-
-          echo "Taurus credentials configured."
-
-      # 7. Execute JMeter on BlazeMeter Cloud
-      - name: Run BlazeMeter Performance Test
-        working-directory: performance-test
-        shell: bash
-        run: |
-          set -euo pipefail
-
           echo "Starting BlazeMeter performance test..."
 
-          bzt load-test.yml
+          test -n "${BLAZEMETER_API_KEY_ID:-}"
+          test -n "${BLAZEMETER_API_KEY_SECRET:-}"
+
+          BLAZEMETER_TOKEN="${BLAZEMETER_API_KEY_ID}:${BLAZEMETER_API_KEY_SECRET}"
+
+          echo "::add-mask::$BLAZEMETER_TOKEN"
+
+          bzt load-test.yml \
+            -o "modules.cloud.token=${BLAZEMETER_TOKEN}"
 
           echo "Performance test execution completed!"
 
-      # 8. Upload performance results
+      # 7. Upload performance results
       - name: Upload Performance Results
         if: always()
         uses: actions/upload-artifact@v4
