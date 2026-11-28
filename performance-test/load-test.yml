@@ -1,1 +1,45 @@
 
+---
+# BlazeMeter Cloud provisioning
+provisioning: cloud
+
+# JMeter test execution
+execution:
+  - executor: jmeter
+    scenario: homepage
+    concurrency: 10
+    ramp-up: 30s
+    hold-for: 1m
+
+# JMeter test scenario
+scenarios:
+  homepage:
+    script: homepage.jmx
+
+# BlazeMeter Cloud configuration
+modules:
+  cloud:
+    token: ${BLAZEMETER_TOKEN}
+    timeout: 30s
+    check-interval: 10s
+    browser-open: none
+
+  jmeter:
+    properties:
+      qa_host: ${QA_HOST}
+
+# Performance reporting
+reporting:
+  - module: final-stats
+    summary: true
+    percentiles: true
+
+  - module: passfail
+    criteria:
+      - fail>5%
+      - avg-rt>2000ms
+
+# Results directory
+settings:
+  artifacts-dir: artifacts
+
