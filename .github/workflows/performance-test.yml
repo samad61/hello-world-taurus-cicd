@@ -119,8 +119,8 @@ jobs:
           fi
 
           echo "SUCCESS: BlazeMeter authentication verified."
-
-      # 6. Execute JMeter on BlazeMeter Cloud
+      
+      # 6. Execute JMeter performance test on AWS EC2
       - name: Run BlazeMeter Performance Test
         working-directory: performance-test
         shell: bash
@@ -131,8 +131,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Starting BlazeMeter performance test..."
+          echo "Running performance test on AWS EC2..."
 
+          test -n "${QA_HOST:-}"
           test -n "${BLAZEMETER_API_KEY_ID:-}"
           test -n "${BLAZEMETER_API_KEY_SECRET:-}"
 
@@ -140,10 +141,12 @@ jobs:
 
           echo "::add-mask::$BLAZEMETER_TOKEN"
 
-          bzt load-test.yml \
+          ~/taurus-venv/bin/bzt load-test.yml \
             -o "modules.cloud.token=${BLAZEMETER_TOKEN}"
 
-          echo "Performance test execution completed!"
+          echo "Performance test completed!"
+
+     
 
       # 7. Upload performance results
       - name: Upload Performance Results
