@@ -11,7 +11,6 @@ on:
 permissions:
   contents: read
 
-# Prevent simultaneous load tests against QA
 concurrency:
   group: aws-qa-performance
   cancel-in-progress: false
@@ -19,7 +18,7 @@ concurrency:
 jobs:
   performance-test:
     name: JMeter Performance Test
-    runs-on: runs-on: [self-hosted, linux, x64, aws-qa]
+    runs-on: [self-hosted, linux, x64, aws-qa]
 
     environment:
       name: qa-performance
@@ -35,56 +34,33 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 2. Setup Python
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      # 3. Install Taurus
-      - name: Install Taurus
+      # 2. Validate EC2 prerequisites
+      - name: Validate EC2 Environment
         shell: bash
         run: |
           set -euo pipefail
 
-          python -m pip install --upgrade pip
-          python -m pip install bzt
-
-          echo "Taurus installation completed."
-
-      # 4. Validate environment and files
-      - name: Validate Configuration
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          echo "Checking environment variables..."
+          echo "Checking EC2 environment..."
 
           test -n "${QA_HOST:-}" || {
             echo "ERROR: QA_HOST is missing"
             exit 1
           }
 
-          echo "Checking performance test files..."
+          test -f performance-test/load-test.yml
+          test -f performance-test/homepage.jmx
 
-          test -f performance-test/load-test.yml || {
-            echo "ERROR: load-test.yml not found"
+          test -x "$HOME/taurus-venv/bin/bzt" || {
+            echo "ERROR: Taurus not found on EC2"
             exit 1
           }
 
-          test -f performance-test/homepage.jmx || {
-            echo "ERROR: homepage.jmx not found"
-            exit 1
-          }
+          java -version
+          "$HOME/taurus-venv/bin/bzt" --help >/dev/null
 
-          echo "Checking Taurus installation..."
+          echo "EC2 environment validation passed!"
 
-          command -v bzt
-          python -m pip show bzt
-
-          echo "All configuration checks passed!"
-
-      # 5. Verify BlazeMeter API authentication
+      # 3. Verify BlazeMeter API authentication
       - name: Verify BlazeMeter Authentication
         shell: bash
         env:
@@ -93,17 +69,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Testing BlazeMeter account authentication..."
+          echo "Testing BlazeMeter authentication..."
 
-          test -n "${BLAZEMETER_API_KEY_ID:-}" || {
-            echo "ERROR: API Key ID is missing"
-            exit 1
-          }
-
-          test -n "${BLAZEMETER_API_KEY_SECRET:-}" || {
-            echo "ERROR: API Key Secret is missing"
-            exit 1
-          }
+          test -n "${BLAZEMETER_API_KEY_ID:-}"
+          test -n "${BLAZEMETER_API_KEY_SECRET:-}"
 
           HTTP_CODE=$(curl -sS \
             -o /dev/null \
@@ -111,16 +80,16 @@ jobs:
             --user "${BLAZEMETER_API_KEY_ID}:${BLAZEMETER_API_KEY_SECRET}" \
             https://a.blazemeter.com/api/v4/accounts)
 
-          echo "BlazeMeter accounts API HTTP status: $HTTP_CODE"
+          echo "HTTP status: $HTTP_CODE"
 
           if [[ "$HTTP_CODE" != "200" ]]; then
             echo "ERROR: BlazeMeter authentication failed."
             exit 1
           fi
 
-          echo "SUCCESS: BlazeMeter authentication verified."
-      
-      # 6. Execute JMeter performance test on AWS EC2
+          echo "BlazeMeter authentication successful!"
+
+      # 4. Execute JMeter performance test on AWS EC2
       - name: Run BlazeMeter Performance Test
         working-directory: performance-test
         shell: bash
@@ -133,7 +102,6 @@ jobs:
 
           echo "Running performance test on AWS EC2..."
 
-          test -n "${QA_HOST:-}"
           test -n "${BLAZEMETER_API_KEY_ID:-}"
           test -n "${BLAZEMETER_API_KEY_SECRET:-}"
 
@@ -141,14 +109,12 @@ jobs:
 
           echo "::add-mask::$BLAZEMETER_TOKEN"
 
-          ~/taurus-venv/bin/bzt load-test.yml \
+          "$HOME/taurus-venv/bin/bzt" load-test.yml \
             -o "modules.cloud.token=${BLAZEMETER_TOKEN}"
 
           echo "Performance test completed!"
 
-     
-
-      # 7. Upload performance results
+      # 5. Upload performance results
       - name: Upload Performance Results
         if: always()
         uses: actions/upload-artifact@v4
