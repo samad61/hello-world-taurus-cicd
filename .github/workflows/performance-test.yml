@@ -19,7 +19,7 @@ concurrency:
 jobs:
   performance-test:
     name: JMeter Performance Test
-    runs-on: ubuntu-latest
+    runs-on: runs-on: [self-hosted, linux, x64, aws-qa]
 
     environment:
       name: qa-performance
