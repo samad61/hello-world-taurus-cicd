@@ -1,36 +1,106 @@
-# This is a basic workflow to help you get started with Actions
 
-name: CI
+name: AWS QA Performance Testing
 
-# Controls when the workflow will run
 on:
-  # Triggers the workflow on push or pull request events but only for the "main" branch
   push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
+    branches:
+      - main
 
-  # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+permissions:
+  contents: read
+
+# Prevent simultaneous load tests against QA
+concurrency:
+  group: aws-qa-performance
+  cancel-in-progress: false
+
 jobs:
-  # This workflow contains a single job called "build"
-  build:
-    # The type of runner that the job will run on
+  performance-test:
+    name: JMeter Performance Test
     runs-on: ubuntu-latest
+    environment: qa-performance
+    timeout-minutes: 45
 
-    # Steps represent a sequence of tasks that will be executed as part of the job
+    env:
+      QA_HOST: ${{ vars.QA_HOST }}
+      BLAZEMETER_TOKEN: ${{ secrets.BLAZEMETER_TOKEN }}
+
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
 
-      # Runs a single command using the runners shell
-      - name: Run a one-line script
-        run: echo Hello, world!
+      # 1. Checkout repository
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      # Runs a set of commands using the runners shell
-      - name: Run a multi-line script
+      # 2. Setup Python
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # 3. Install Taurus
+      - name: Install Taurus
         run: |
-          echo Add other actions to build,
-          echo test, and deploy your project.
+          python -m pip install --upgrade pip
+          python -m pip install bzt
+
+      # 4. Validate environment and files
+      - name: Validate Configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Checking environment variables..."
+
+          test -n "$QA_HOST" || {
+            echo "ERROR: QA_HOST is missing"
+            exit 1
+          }
+
+          test -n "$BLAZEMETER_TOKEN" || {
+            echo "ERROR: BLAZEMETER_TOKEN is missing"
+            exit 1
+          }
+
+          echo "Checking performance test files..."
+
+          test -f performance-test/load-test.yml || {
+            echo "ERROR: load-test.yml not found"
+            exit 1
+          }
+
+          test -f performance-test/homepage.jmx || {
+            echo "ERROR: homepage.jmx not found"
+            exit 1
+          }
+
+          echo "Checking Taurus installation..."
+
+          command -v bzt
+          python -m pip show bzt
+
+          echo "All configuration checks passed!"
+
+      # 5. Execute JMeter on BlazeMeter Cloud
+      - name: Run BlazeMeter Performance Test
+        working-directory: performance-test
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Starting BlazeMeter performance test..."
+
+          bzt load-test.yml
+
+          echo "Performance test execution completed!"
+
+      # 6. Upload performance results
+      - name: Upload Performance Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aws-qa-performance-results
+          path: performance-test/artifacts/**
+          if-no-files-found: warn
+          retention-days: 30
