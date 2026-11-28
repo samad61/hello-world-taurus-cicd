@@ -36,9 +36,13 @@ reporting:
 
   - module: passfail
     criteria:
-      - fail>5%
-      - avg-rt>2000ms
-
+    - p90 of Step-01>125ms, continue as failed
+    - p90 of Step-02>125ms, continue as failed
+    - p90 of Step-03>125ms, continue as failed
+    - fail of Step-01>1%, continue as failed
+    - fail of Step-02>1%, continue as failed
+    - fail of Step-03>1%, continue as failed
+    
 # Results directory
 settings:
   artifacts-dir: artifacts
