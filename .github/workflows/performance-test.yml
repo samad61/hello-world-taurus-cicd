@@ -20,12 +20,12 @@ jobs:
   performance-test:
     name: JMeter Performance Test
     runs-on: ubuntu-latest
-    environment: qa-performance
+    environment:
+      name: qa-performance
     timeout-minutes: 45
 
     env:
       QA_HOST: ${{ vars.QA_HOST }}
-      BLAZEMETER_TOKEN: ${{ secrets.BLAZEMETER_TOKEN }}
 
     steps:
 
@@ -41,9 +41,14 @@ jobs:
 
       # 3. Install Taurus
       - name: Install Taurus
+        shell: bash
         run: |
+          set -euo pipefail
+
           python -m pip install --upgrade pip
           python -m pip install bzt
+
+          echo "Taurus installation completed."
 
       # 4. Validate environment and files
       - name: Validate Configuration
@@ -53,13 +58,8 @@ jobs:
 
           echo "Checking environment variables..."
 
-          test -n "$QA_HOST" || {
+          test -n "${QA_HOST:-}" || {
             echo "ERROR: QA_HOST is missing"
-            exit 1
-          }
-
-          test -n "$BLAZEMETER_TOKEN" || {
-            echo "ERROR: BLAZEMETER_TOKEN is missing"
             exit 1
           }
 
@@ -82,7 +82,62 @@ jobs:
 
           echo "All configuration checks passed!"
 
-      # 5. Execute JMeter on BlazeMeter Cloud
+      # 5. Verify BlazeMeter API authentication
+      - name: Verify BlazeMeter Authentication
+        shell: bash
+        env:
+          BLAZEMETER_API_KEY_ID: ${{ secrets.BLAZEMETER_API_KEY_ID }}
+          BLAZEMETER_API_KEY_SECRET: ${{ secrets.BLAZEMETER_API_KEY_SECRET }}
+        run: |
+          set -euo pipefail
+
+          echo "Testing BlazeMeter API credentials..."
+
+          test -n "${BLAZEMETER_API_KEY_ID:-}" || {
+            echo "ERROR: API Key ID is missing"
+            exit 1
+          }
+
+          test -n "${BLAZEMETER_API_KEY_SECRET:-}" || {
+            echo "ERROR: API Key Secret is missing"
+            exit 1
+          }
+
+          HTTP_CODE=$(curl -sS \
+            -o /dev/null \
+            -w "%{http_code}" \
+            --user "${BLAZEMETER_API_KEY_ID}:${BLAZEMETER_API_KEY_SECRET}" \
+            https://a.blazemeter.com/api/v4/user)
+
+          if [[ "$HTTP_CODE" != "200" ]]; then
+            echo "ERROR: BlazeMeter authentication failed."
+            echo "HTTP status: $HTTP_CODE"
+            exit 1
+          fi
+
+          echo "BlazeMeter authentication verified."
+
+      # 6. Configure Taurus credentials
+      - name: Configure Taurus BlazeMeter Credentials
+        shell: bash
+        env:
+          BLAZEMETER_API_KEY_ID: ${{ secrets.BLAZEMETER_API_KEY_ID }}
+          BLAZEMETER_API_KEY_SECRET: ${{ secrets.BLAZEMETER_API_KEY_SECRET }}
+        run: |
+          set -euo pipefail
+
+          umask 077
+
+          printf 'modules:\n  cloud:\n    token: "%s:%s"\n' \
+            "$BLAZEMETER_API_KEY_ID" \
+            "$BLAZEMETER_API_KEY_SECRET" \
+            > "$HOME/.bzt-rc"
+
+          chmod 600 "$HOME/.bzt-rc"
+
+          echo "Taurus credentials configured."
+
+      # 7. Execute JMeter on BlazeMeter Cloud
       - name: Run BlazeMeter Performance Test
         working-directory: performance-test
         shell: bash
@@ -95,7 +150,7 @@ jobs:
 
           echo "Performance test execution completed!"
 
-      # 6. Upload performance results
+      # 8. Upload performance results
       - name: Upload Performance Results
         if: always()
         uses: actions/upload-artifact@v4
